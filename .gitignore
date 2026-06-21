@@ -1,0 +1,36 @@
+# ---- Python (canon-kit rewrite under packages/) ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+wheelhouse/
+.installed.cfg
+pip-wheel-metadata/
+
+# virtual envs / tooling
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# ---- editor / OS ----
+.DS_Store
+*.swp
+
+# ---- sandbox: keep the folder (.gitkeep) but ignore everything installed into it ----
+/sandbox/*
+!/sandbox/.gitkeep
+
+# ---- MCP / scratch artifacts ----
+.playwright-mcp/

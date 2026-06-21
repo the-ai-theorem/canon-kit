@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "canon-kit"
+dynamic = ["version"]
+description = "Global installer + packager that lays a canon (or any git repo) under .theorem/ as an AI-optimized core for coding agents."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+authors = [{ name = "the-ai-theorem" }]
+keywords = ["ai", "agents", "canon", "llm", "context", "cli", "the-ai-theorem"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Software Development :: Code Generators",
+]
+# Zero third-party runtime dependencies: the CLI uses only the Python stdlib so it
+# runs anywhere Python 3.9+ exists (no pip dependency resolution at install time).
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/the-ai-theorem/canon-kit"
+Repository = "https://github.com/the-ai-theorem/canon-kit"
+Issues = "https://github.com/the-ai-theorem/canon-kit/issues"
+
+[project.scripts]
+tait = "packages.cli:main"
+
+[tool.hatch.version]
+path = "packages/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["packages"]
+
+[tool.hatch.build.targets.sdist]
+include = ["packages", "README.md", "LICENSE"]
