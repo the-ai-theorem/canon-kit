@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 # install.ps1 — canon-kit entrypoint on branch 'main' — intentionally NOT installable.
-# Release tags ship a stamped install.ps1 (from scripts/release-install.ps1). See RELEASE.md.
+# Release tags ship a stamped install.ps1 (from scripts/release-install.ps1) that
+# self-installs the pure-Python `tait` CLI under $THEOREM_DIR (~/.theorem). See RELEASE.md.
 #
 # Running this stub prints a banner + the available install options, then exits 1
 # (only tagged releases install — see the note at the bottom of the screen).
@@ -24,11 +25,12 @@ if ($ver) {
 $psurl = "https://raw.githubusercontent.com/the-ai-theorem/canon-kit/$tag/install.ps1"
 $shurl = "https://raw.githubusercontent.com/the-ai-theorem/canon-kit/$tag/install.sh"
 
-# ---- dev sandbox install (from THIS checkout; no release/download needed) ------
+# ---- dev sandbox install (from THIS checkout; self-contained, no download) ------
 #   .\install.ps1 --sandbox init     install this tree into .\sandbox + verify
 #   .\install.ps1 --sandbox clear    remove the sandbox install (keeps .gitkeep)
 if (($args -contains '--sandbox') -or ($args -contains '-Sandbox')) {
-    function _Log([string]$m) { Write-Host "[theorem] $m" -ForegroundColor Cyan }
+    function _Log([string]$m) { Write-Host "[tait] $m" -ForegroundColor Cyan }
+    function _Err([string]$m) { Write-Host "[tait] error: $m" -ForegroundColor Red }
     $action = 'init'; $sawAction = $false; $canonArgs = @()
     foreach ($a in $args) {
         if ($a -eq '--sandbox' -or $a -eq '-Sandbox') { continue }
@@ -45,57 +47,72 @@ if (($args -contains '--sandbox') -or ($args -contains '-Sandbox')) {
         exit 0
     }
 
-    if (-not $root -or -not (Test-Path "$root\pyproject.toml")) {
-        _Log "error: pyproject.toml not found next to install.ps1"; exit 1
+    if (-not $root -or -not (Test-Path "$root\packages")) {
+        _Err "packages\ not found next to install.ps1"; exit 1
     }
     if ($canonArgs.Count -eq 0) { $canonArgs = @('the-ai-theorem/canon') }
 
-    # init: make .\sandbox a fake home so the layout mirrors a REAL install.
-    $realHome = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { $sandboxRoot }
-    $localBin = Join-Path $sandboxRoot '.local\bin'
-    New-Item -ItemType Directory -Path $localBin -Force | Out-Null
-    $env:USERPROFILE     = $sandboxRoot                                  # .\sandbox is the fake home
-    $env:HOME            = $sandboxRoot
-    $env:UV_CACHE_DIR    = if ($env:UV_CACHE_DIR) { $env:UV_CACHE_DIR } else { Join-Path $realHome '.cache\uv' }
-    $env:UV_TOOL_BIN_DIR = $localBin                                     # -> ~/.local/bin
-    $env:UV_TOOL_DIR     = Join-Path $sandboxRoot '.local\share\uv\tools'
-    $env:PYTHONUSERBASE  = Join-Path $sandboxRoot '.local'
-    $env:THEOREM_GLOBAL_HOME = $null                                     # default -> ~/.theorem
-    $env:PATH            = "$localBin;$env:PATH"
-
-    _Log "sandbox init -> installing into $sandboxRoot as a fake HOME (~/.local + ~/.theorem under .\sandbox)"
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
-        & uv tool install --force $root
-    } elseif (Get-Command pipx -ErrorAction SilentlyContinue) {
-        & pipx install --force $root
-    } else {
-        $py = Get-Command python3 -ErrorAction SilentlyContinue
-        if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }
-        if (-not $py) { _Log "error: need uv, pipx, or python"; exit 1 }
-        & $py.Source -m pip install --user --force-reinstall $root
+    # Find Python 3.9+
+    $py = $null
+    foreach ($name in @('python3', 'python', 'py')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if (-not $cmd) { continue }
+        try {
+            & $cmd.Source -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>$null
+            if ($LASTEXITCODE -eq 0) { $py = $cmd.Source; break }
+        } catch { }
     }
+    if (-not $py) { _Err 'Python 3.9+ is required but was not found'; exit 1 }
 
-    $tait = $null
-    foreach ($n in @('tait.exe', 'theorem.exe', 'canon.exe', 'tait', 'theorem', 'canon')) {
-        $p = Join-Path $localBin $n
-        if (Test-Path $p) { $tait = $p; break }
-    }
-    if (-not $tait) { _Log "error: no launcher found in $localBin"; exit 1 }
+    # init: make .\sandbox a fake home so the layout mirrors a REAL install (self-contained).
+    $env:USERPROFILE = $sandboxRoot
+    $env:HOME        = $sandboxRoot
+    $env:THEOREM_GLOBAL_HOME = $null
+    $theoremDir = Join-Path $sandboxRoot '.theorem'
+    $srcDir     = Join-Path $theoremDir 'src'
+    $binDir     = Join-Path $theoremDir 'bin'
+    $launcher   = Join-Path $binDir 'tait.cmd'
+    $loader     = Join-Path $theoremDir 'tait.ps1'
 
-    # Populate ~/.theorem like a real install: cache the canon + link a sample project.
-    _Log "populating ~/.theorem  (tait install $($canonArgs -join ' '))"
-    & $tait install @canonArgs --dest (Join-Path $sandboxRoot 'project')
-    if ($LASTEXITCODE -ne 0) { _Log "warning: canon install failed (offline?) — skeleton only"; & $tait doctor }
+    _Log "sandbox init -> installing this checkout into $theoremDir (self-contained; no uv/pip)"
+    if (Test-Path $srcDir) { Remove-Item -Recurse -Force $srcDir }
+    New-Item -ItemType Directory -Path $srcDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+    Copy-Item -Path "$root\packages" -Destination (Join-Path $srcDir 'packages') -Recurse -Force
+    if (Test-Path "$root\pyproject.toml") { Copy-Item -Path "$root\pyproject.toml" -Destination (Join-Path $srcDir 'pyproject.toml') -Force }
 
-    _Log "sandbox verify: '$tait version' && 'status'"
-    & $tait version
-    & $tait status
+    $cmd = @"
+@echo off
+set "PYTHONPATH=$srcDir;%PYTHONPATH%"
+"$py" -m packages %*
+"@
+    Set-Content -Path $launcher -Value $cmd -Encoding ASCII
+
+    $ps = @"
+# tait loader — dot-sourced from your PowerShell profile.
+if (-not `$env:THEOREM_DIR) { `$env:THEOREM_DIR = '$theoremDir' }
+`$taitBin = Join-Path `$env:THEOREM_DIR 'bin'
+if (`$env:PATH -notlike "*`$taitBin*") { `$env:PATH = "`$taitBin;`$env:PATH" }
+"@
+    Set-Content -Path $loader -Value $ps -Encoding UTF8
+
+    if ($env:PATH -notlike "*$binDir*") { $env:PATH = "$binDir;$env:PATH" }
+
+    # Populate the store like a real install: cache the canon + link a sample project.
+    _Log "populating store  (tait install $($canonArgs -join ' '))"
+    & $launcher install @canonArgs --dest (Join-Path $sandboxRoot 'project')
+    if ($LASTEXITCODE -ne 0) { Write-Host "[tait] warning: canon install failed (offline?) — skeleton only" -ForegroundColor Yellow; & $launcher doctor }
+
+    _Log "sandbox verify: 'tait version' && 'status'"
+    & $launcher version
+    & $launcher status
     Write-Host ""
     Write-Host "OK install.ps1 works - installed under .\sandbox as a fake HOME (= a real ~/ install):"
-    Write-Host "  $sandboxRoot\.local\bin\{tait,theorem,canon}"
-    Write-Host "  $sandboxRoot\.theorem\                       (the global store)"
-    Write-Host "  $sandboxRoot\project\.theorem\               (a sample linked project)"
-    Write-Host "Use it:  `$env:USERPROFILE='$sandboxRoot'; $localBin\tait status"
+    Write-Host "  $binDir\tait.cmd       (the launcher)"
+    Write-Host "  $srcDir\               (the bundled kit source)"
+    Write-Host "  $theoremDir\canon\     (the global store)"
+    Write-Host "  $sandboxRoot\project\.theorem\  (a sample linked project)"
+    Write-Host "Use it:  `$env:USERPROFILE='$sandboxRoot'; $launcher status"
     Write-Host "Remove:  .\install.ps1 --sandbox clear"
     exit 0
 }
@@ -135,12 +152,12 @@ foreach ($row in $rows) {
     Write-Host $line
 }
 Write-Host ''
-Write-Host ("   " + (Paint '2' 'canon-kit · one-command installer & packager for the-ai-theorem/canon'))
+Write-Host ("   " + (Paint '2' 'canon-kit · self-contained installer for the tait CLI · the-ai-theorem/canon'))
 Write-Host ("   " + (Paint '2' $hint))
 Write-Host ''
 Write-Host ("   " + (Paint '1;4' 'Get started'))
 Write-Host ''
-Write-Host ("   " + (Paint '1;36' '1') + "  " + (Paint '1' 'Install the theorem / canon CLI') + "  " + (Paint '2' '(Windows / PowerShell)'))
+Write-Host ("   " + (Paint '1;36' '1') + "  " + (Paint '1' 'Install the tait CLI') + "  " + (Paint '2' '(Windows / PowerShell · no uv/pip needed)'))
 Write-Host ("       " + (Paint '2' "powershell -ExecutionPolicy ByPass -c `"irm $psurl | iex`""))
 Write-Host ''
 Write-Host ("   " + (Paint '1;36' '2') + "  " + (Paint '1' 'Install the CLI and link a canon in one step'))
@@ -148,12 +165,11 @@ Write-Host ("       " + (Paint '2' "iwr -useb $psurl -OutFile install.ps1"))
 Write-Host ("       " + (Paint '2' '.\install.ps1 the-ai-theorem/canon'))
 Write-Host ''
 Write-Host ("   " + (Paint '1;36' '3') + "  " + (Paint '1' 'macOS / Linux') + "  " + (Paint '2' '(bash)'))
-Write-Host ("       " + (Paint '2' "curl -fsSL $shurl | bash"))
+Write-Host ("       " + (Paint '2' "curl -o- $shurl | bash"))
 Write-Host ''
 Write-Host ("   " + (Paint '1;36' '4') + "  " + (Paint '1' 'Develop / verify from this checkout') + "  " + (Paint '2' '(no release needed)'))
 Write-Host ("       " + (Paint '2' '.\install.ps1 --sandbox init     # install this tree into .\sandbox + verify'))
 Write-Host ("       " + (Paint '2' '.\install.ps1 --sandbox clear    # remove the sandbox install'))
-Write-Host ("       " + (Paint '2' 'uv tool install .               # or install globally'))
 Write-Host ''
 Write-Host ("   " + (Paint '33' '!') + "  " + (Paint '2' "Branch 'main' ships this stub and does not install — use a tagged URL above."))
 Write-Host ''
