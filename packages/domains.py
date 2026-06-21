@@ -29,7 +29,7 @@ DOMAIN_DIRS = ("domain", "domains")
 def _require_project(dest: Optional[Path]) -> Project:
     project = find_project(dest) or (Project(Path(dest)) if dest else None)
     if project is None or not project.manifest_path.exists():
-        common.die("no installed project here — run 'theorem install <git-url>' first")
+        common.die("no installed project here — run 'tait install <git-url>' first")
     return project
 
 
@@ -44,7 +44,7 @@ def cached_tree(store: GlobalStore, project: Project) -> Path:
     if not tree.is_dir():
         common.die(
             f"cached source tree not found for {repo_id}@{version} "
-            f"(run 'theorem update' to re-fetch)"
+            f"(run 'tait update' to re-fetch)"
         )
     return tree
 
@@ -115,7 +115,7 @@ def domain_list(store: GlobalStore, dest: Optional[Path] = None) -> dict:
 
 def domain_add(store: GlobalStore, name: str, dest: Optional[Path] = None) -> dict:
     if not name:
-        common.die("usage: theorem domain add <name>")
+        common.die("usage: tait domain add <name>")
     project = _require_project(dest)
     tree = cached_tree(store, project)
     sub = domain_subdir(tree)
@@ -132,7 +132,7 @@ def domain_add(store: GlobalStore, name: str, dest: Optional[Path] = None) -> di
 
 def domain_remove(name: str, dest: Optional[Path] = None) -> dict:
     if not name:
-        common.die("usage: theorem domain remove <name>")
+        common.die("usage: tait domain remove <name>")
     project = _require_project(dest)
     dst = project.theorem_dir / "domains" / name
     if not dst.is_dir():

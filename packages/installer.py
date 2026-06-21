@@ -166,12 +166,12 @@ def update(
 ) -> dict:
     project = find_project(dest) or (Project(Path(dest)) if dest else find_project())
     if project is None or not project.manifest_path.exists():
-        common.die("no project found here — run 'theorem install <git-url>' first")
+        common.die("no project found here — run 'tait install <git-url>' first")
 
     manifest = project.manifest() or {}
     repo = manifest.get("canon_repo")
     if not repo:
-        common.die("project manifest has no canon_repo — re-run 'theorem install'")
+        common.die("project manifest has no canon_repo — re-run 'tait install'")
 
     new_ref = ref or manifest.get("canon_ref") or "main"
     common.log(f"updating {manifest.get('canon_repo_id')} -> ref '{new_ref}'")

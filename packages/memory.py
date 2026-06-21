@@ -57,7 +57,7 @@ class MemoryStore:
 
     def require(self) -> None:
         if not self.enabled():
-            common.die("memory is not enabled — run: theorem memory configure ...")
+            common.die("memory is not enabled — run: tait memory configure ...")
 
     def _backend(self) -> str:
         return self.cfg.get("memory.backend", "local")
@@ -82,7 +82,7 @@ class MemoryStore:
     ) -> Path:
         if not text:
             common.die(
-                "usage: theorem memory add [--title T] [--tags a,b] <lesson text>"
+                "usage: tait memory add [--title T] [--tags a,b] <lesson text>"
             )
         if not title:
             title = text.splitlines()[0][:60] if text.splitlines() else ""
@@ -125,7 +125,7 @@ class MemoryStore:
 
     def search(self, query: str) -> None:
         if not query:
-            common.die("usage: theorem memory search <query>")
+            common.die("usage: tait memory search <query>")
         needle = query.lower()
         hits: List[Path] = []
         for f in self.memory_dir.rglob("*.md"):

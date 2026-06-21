@@ -44,9 +44,9 @@ if [ "$KIT_VERSION" = "__KIT""_VERSION__" ]; then
   exit 1
 fi
 
-log()  { printf '[tait] %s\n' "$*" >&2; }
-warn() { printf '[tait] warning: %s\n' "$*" >&2; }
-die()  { printf '[tait] error: %s\n' "$*" >&2; exit 1; }
+log()  { printf '[theorem] %s\n' "$*" >&2; }
+warn() { printf '[theorem] warning: %s\n' "$*" >&2; }
+die()  { printf '[theorem] error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ---- arg parse: --sandbox [init|clear]; the rest passes through to `tait install` --
@@ -185,21 +185,63 @@ EOF
 
 _write_loader() {
   # tait.sh — sourced from the shell profile; puts $THEOREM_DIR/bin on PATH (idempotently).
+  # When *executed* directly (./tait.sh) it prints usage instead, since a child process
+  # cannot change the parent shell's PATH.
   cat > "$LOADER" <<'EOF'
 #!/bin/sh
-# tait loader — sourced from your shell profile. Adds the tait launcher to PATH.
-THEOREM_DIR="${THEOREM_DIR:-$HOME/.theorem}"
-case ":${PATH}:" in
-  *":${THEOREM_DIR}/bin:"*) ;;
-  *) PATH="${THEOREM_DIR}/bin:${PATH}" ;;
-esac
-export THEOREM_DIR PATH
+# tait loader — *source* this from your shell profile to put `tait` on PATH.
+# Sourcing adds the launcher to PATH for the current shell; running it directly
+# (./tait.sh) only prints usage, since a child process can't change your PATH.
+
+# Detect sourced-vs-executed across sh / bash / zsh.
+_tait_sourced=0
+if [ -n "${BASH_SOURCE:-}" ]; then
+  [ "${BASH_SOURCE}" != "${0}" ] && _tait_sourced=1
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  case "${ZSH_EVAL_CONTEXT:-}" in *file*) _tait_sourced=1 ;; esac
+else
+  case "${0##*/}" in tait.sh) _tait_sourced=0 ;; *) _tait_sourced=1 ;; esac
+fi
+
+if [ "${_tait_sourced}" = "1" ]; then
+  THEOREM_DIR="${THEOREM_DIR:-$HOME/.theorem}"
+  case ":${PATH}:" in
+    *":${THEOREM_DIR}/bin:"*) ;;
+    *) PATH="${THEOREM_DIR}/bin:${PATH}" ;;
+  esac
+  export THEOREM_DIR PATH
+  unset _tait_sourced
+else
+  # Executed directly: a child process can't change the parent shell's PATH, but we can
+  # still locate tait and show its help. Resolve THEOREM_DIR from env, else this file's dir.
+  if [ -z "${THEOREM_DIR:-}" ]; then
+    case "$0" in
+      */*) THEOREM_DIR=$(CDPATH= cd -- "${0%/*}" 2>/dev/null && pwd) ;;
+    esac
+    [ -n "${THEOREM_DIR:-}" ] || THEOREM_DIR="$HOME/.theorem"
+  fi
+  cat <<'USAGE'
+tait.sh is a shell loader — *source* it to put `tait` on your PATH for this shell:
+  . "$THEOREM_DIR/tait.sh"     # new terminals do this automatically (shell profile)
+
+Showing `tait --help`:
+
+USAGE
+  _tait="${THEOREM_DIR}/bin/tait"
+  if [ -x "$_tait" ]; then
+    "$_tait" --help
+  else
+    echo "tait launcher not found at ${_tait}" >&2
+    exit 1
+  fi
+fi
 EOF
+  chmod +x "$LOADER"
 }
 
 # ---- inject the nvm-style block into the shell profile -----------------------
-TAIT_BLOCK_BEGIN="# >>> tait (canon-kit) initialize >>>"
-TAIT_BLOCK_END="# <<< tait (canon-kit) initialize <<<"
+TAIT_BLOCK_BEGIN="# >>> theorem (canon-kit) initialize >>>"
+TAIT_BLOCK_END="# <<< theorem (canon-kit) initialize <<<"
 
 # The literal THEOREM_DIR to export in the profile: keep it portable ("$HOME/.theorem")
 # for the default location; otherwise pin the absolute custom path.
@@ -218,19 +260,21 @@ _profile_block() {
   printf '%s\n' "$TAIT_BLOCK_END"
 }
 
-# Profiles to edit: an explicit $THEOREM_PROFILE wins; else every common rc that exists,
-# falling back to ~/.profile (created) when none do.
+# Profiles to edit: an explicit $THEOREM_PROFILE wins; otherwise every common rc that
+# exists, PLUS ~/.profile (created if needed). ~/.profile is always included so login
+# shells find tait — interactive bash reads ~/.bashrc, but a bash *login* shell reads
+# ~/.bash_profile||~/.profile, while zsh reads ~/.zshrc. The block is idempotent, so the
+# overlap is harmless.
 _profile_targets() {
   if [ -n "${THEOREM_PROFILE:-}" ]; then
     printf '%s\n' "$THEOREM_PROFILE"
     return
   fi
-  local found=0 f
+  local f
   for f in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.bash_profile"; do
-    [ -f "$f" ] && { printf '%s\n' "$f"; found=1; }
+    [ -f "$f" ] && printf '%s\n' "$f"
   done
-  [ -f "${HOME}/.profile" ] && { printf '%s\n' "${HOME}/.profile"; found=1; }
-  [ "$found" -eq 0 ] && printf '%s\n' "${HOME}/.profile"
+  printf '%s\n' "${HOME}/.profile"   # always (login-shell fallback; created if missing)
 }
 
 _inject_profiles() {

@@ -10,19 +10,28 @@ under your project's `.theorem/` directory as an **AI-optimized core**, and lets
 - **Independence** — canon-kit and canon are fully independent. canon is *pure content*;
   canon-kit fetches it only through GitHub's auto-generated source tarball.
 - **Cross-platform Python CLI** — the CLI is built in **Python (3.9+, zero third-party
-  dependencies)** and installed as the `tait` / `theorem` / `canon` console script by
-  `uv` / `pipx` / `pip`. It runs natively on Linux, macOS, and Windows.
+  dependencies)** and installed **self-contained** under `$THEOREM_DIR` (default `~/.theorem`)
+  as the `tait` command — **no uv / pipx / pip**. It runs natively on Linux, macOS, and Windows.
 
 ## 2. Installation
 
-Installs the Python `tait` / `theorem` / `canon` CLI globally (uv → pipx/pip).
+Installs the self-contained `tait` CLI under `$THEOREM_DIR` (default `~/.theorem`) — pure
+Python, **no uv / pipx / pip**. The installer adds a loader to your shell profile (nvm-style)
+so new shells find `tait`. Requires Python 3.9+.
 
 **Current release:** `v0.0.1` (from [VERSION](./VERSION)) · [All releases](https://github.com/the-ai-theorem/canon-kit/releases)
 
 **macOS / Linux:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/the-ai-theorem/canon-kit/v0.0.1/install.sh | bash
+curl -o- https://raw.githubusercontent.com/the-ai-theorem/canon-kit/v0.0.1/install.sh | bash
+```
+
+Then open a new terminal, or load `tait` into the current shell:
+
+```bash
+export THEOREM_DIR="$HOME/.theorem"
+[ -s "$THEOREM_DIR/tait.sh" ] && \. "$THEOREM_DIR/tait.sh"
 ```
 
 **Windows (PowerShell):**
@@ -34,7 +43,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/the
 Install the CLI and link a canon to the current project in one step:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/the-ai-theorem/canon-kit/v0.0.1/install.sh \
+curl -o- https://raw.githubusercontent.com/the-ai-theorem/canon-kit/v0.0.1/install.sh \
   | bash -s -- the-ai-theorem/canon
 ```
 
@@ -43,8 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/the-ai-theorem/canon-kit/v0.0.1/ins
 
 ## 3. Usage
 
-`tait` (The AI Theorem) is the single command. `theorem` and `canon` are aliases for the
-same tool.
+`tait` (The AI Theorem) is the single command.
 
 ```bash
 tait status              # global store + current project state
@@ -59,10 +67,10 @@ tait init --services claude,cursor   # generate vendor agent rules from the cano
 tait lang set ko-KR      # set the output language
 ```
 
-Run from a checkout without installing:
+Run from a checkout without installing (pure stdlib; no uv needed):
 
 ```bash
-uvx --from . tait status
+PYTHONPATH=. python3 -m packages status
 ```
 
 ## 4. Contact

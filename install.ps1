@@ -29,8 +29,8 @@ $shurl = "https://raw.githubusercontent.com/the-ai-theorem/canon-kit/$tag/instal
 #   .\install.ps1 --sandbox init     install this tree into .\sandbox + verify
 #   .\install.ps1 --sandbox clear    remove the sandbox install (keeps .gitkeep)
 if (($args -contains '--sandbox') -or ($args -contains '-Sandbox')) {
-    function _Log([string]$m) { Write-Host "[tait] $m" -ForegroundColor Cyan }
-    function _Err([string]$m) { Write-Host "[tait] error: $m" -ForegroundColor Red }
+    function _Log([string]$m) { Write-Host "[theorem] $m" -ForegroundColor Cyan }
+    function _Err([string]$m) { Write-Host "[theorem] error: $m" -ForegroundColor Red }
     $action = 'init'; $sawAction = $false; $canonArgs = @()
     foreach ($a in $args) {
         if ($a -eq '--sandbox' -or $a -eq '-Sandbox') { continue }
@@ -101,7 +101,7 @@ if (`$env:PATH -notlike "*`$taitBin*") { `$env:PATH = "`$taitBin;`$env:PATH" }
     # Populate the store like a real install: cache the canon + link a sample project.
     _Log "populating store  (tait install $($canonArgs -join ' '))"
     & $launcher install @canonArgs --dest (Join-Path $sandboxRoot 'project')
-    if ($LASTEXITCODE -ne 0) { Write-Host "[tait] warning: canon install failed (offline?) — skeleton only" -ForegroundColor Yellow; & $launcher doctor }
+    if ($LASTEXITCODE -ne 0) { Write-Host "[theorem] warning: canon install failed (offline?) — skeleton only" -ForegroundColor Yellow; & $launcher doctor }
 
     _Log "sandbox verify: 'tait version' && 'status'"
     & $launcher version

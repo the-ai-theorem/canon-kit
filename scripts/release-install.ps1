@@ -69,9 +69,9 @@ $script:BinDir     = Join-Path $script:TheoremDir 'bin'
 $script:Launcher   = Join-Path $script:BinDir 'tait.cmd'
 $script:Loader     = Join-Path $script:TheoremDir 'tait.ps1'
 
-function Write-TaitLog([string]$Message)  { Write-Host "[tait] $Message" -ForegroundColor Cyan }
-function Write-TaitWarn([string]$Message) { Write-Host "[tait] warning: $Message" -ForegroundColor Yellow }
-function Write-TaitErr([string]$Message)  { Write-Host "[tait] error: $Message" -ForegroundColor Red }
+function Write-TaitLog([string]$Message)  { Write-Host "[theorem] $Message" -ForegroundColor Cyan }
+function Write-TaitWarn([string]$Message) { Write-Host "[theorem] warning: $Message" -ForegroundColor Yellow }
+function Write-TaitErr([string]$Message)  { Write-Host "[theorem] error: $Message" -ForegroundColor Red }
 
 # ---------------------------------------------------------------------------
 # Brand banner (24-bit gradient; degrades to plain text)
@@ -210,8 +210,8 @@ function Add-BinToUserPath {
 }
 
 function Add-ProfileBlock {
-    $begin = '# >>> tait (canon-kit) initialize >>>'
-    $end   = '# <<< tait (canon-kit) initialize <<<'
+    $begin = '# >>> theorem (canon-kit) initialize >>>'
+    $end   = '# <<< theorem (canon-kit) initialize <<<'
     $profilePath = $PROFILE
     try {
         if ((Test-Path $profilePath) -and (Select-String -Path $profilePath -SimpleMatch $begin -Quiet)) {

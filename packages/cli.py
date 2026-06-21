@@ -34,9 +34,8 @@ from . import sandbox as sandbox_mod
 # parser
 # --------------------------------------------------------------------------- #
 def build_parser() -> argparse.ArgumentParser:
-    # Brand help by the actual invoked command: `tait`, `theorem`, or `canon` each
-    # self-name (uv/pipx/pip generate one console-script launcher per alias). Fall
-    # back to "tait" for `python -m packages`.
+    # Brand help by the actual invoked command name (argv[0]). The self-contained
+    # launcher runs `python -m packages`, so fall back to "tait" for that and `-c`/`-m`.
     _prog = os.path.basename(sys.argv[0] or "")
     if not _prog or _prog in ("__main__.py", "-c", "-m"):
         _prog = "tait"
@@ -195,7 +194,7 @@ def _project_required(dest: Optional[str]) -> Project:
         if cand.manifest_path.exists():
             project = cand
     if project is None or not project.manifest_path.exists():
-        common.die("no installed project here — run 'theorem install <git-url>' first")
+        common.die("no installed project here — run 'tait install <git-url>' first")
     return project
 
 
@@ -203,7 +202,7 @@ def _core_dir(project: Project) -> Path:
     manifest = project.manifest() or {}
     cp = manifest.get("core_path")
     if not cp:
-        common.die("project manifest has no core_path — re-run 'theorem install'")
+        common.die("project manifest has no core_path — re-run 'tait install'")
     return Path(cp)
 
 
@@ -233,7 +232,7 @@ def cmd_status(store: GlobalStore) -> int:
         for src in installed:
             print(f"  - {src.repo_id} @ {src.version}   ({src.path})")
     else:
-        print("  (none yet — 'theorem install <git-url>')")
+        print("  (none yet — 'tait install <git-url>')")
 
     last = store.read_last_installed()
     if last:
@@ -339,7 +338,7 @@ def cmd_update(args: argparse.Namespace, store: GlobalStore) -> int:
         manifest = project.manifest() or {}
         repo = manifest.get("canon_repo")
         if not repo:
-            common.die("project manifest has no canon_repo — re-run 'theorem install'")
+            common.die("project manifest has no canon_repo — re-run 'tait install'")
         latest = release.resolve_latest_release(repo)
         if latest is None:
             common.die(f"could not resolve a latest release tag for {repo}")
@@ -373,7 +372,7 @@ def cmd_outdated(args: argparse.Namespace, store: GlobalStore) -> int:
         common.log("up to date.")
         return 0
     if release.is_newer(latest.tag, cur_ref):
-        common.log(f"update available: {cur_ref} -> {latest.tag}   (run: theorem update --latest)")
+        common.log(f"update available: {cur_ref} -> {latest.tag}   (run: tait update --latest)")
     else:
         common.log(f"installed '{cur_ref}' is ahead of / unrelated to latest tag '{latest.tag}'")
     return 0
@@ -425,7 +424,7 @@ def cmd_init(args: argparse.Namespace, store: GlobalStore) -> int:
     if args.services:
         services += [s for s in re.split(r"[,\s]+", args.services) if s]
     if not services:
-        common.die("no services given; e.g. theorem init --services claude,cursor")
+        common.die("no services given; e.g. tait init --services claude,cursor")
 
     if args.lang:
         cfg.set("language.primary", args.lang)

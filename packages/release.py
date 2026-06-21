@@ -1,6 +1,6 @@
 """Resolve and compare the *latest release tag* of a source repo (GitHub).
 
-This powers ``theorem outdated`` and ``theorem update --latest``: query the canon
+This powers ``tait outdated`` and ``tait update --latest``: query the canon
 repo for its newest release tag, compare it to what the project currently has
 installed, and report / act on the difference.
 

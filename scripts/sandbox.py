@@ -6,13 +6,13 @@ This repo *develops and ships* the tool from the same tree, so the dev loop need
 an isolated place to install + run it. ``sandbox.py`` builds a self-contained venv
 under ``./sandbox/venv``, installs this package into it (editable), and points the
 CLI at a throwaway global store (``./sandbox/global``) and a throwaway test project
-(``./sandbox/project``). Then you ``enter`` it and run ``theorem ...`` for real.
+(``./sandbox/project``). Then you ``enter`` it and run ``tait ...`` for real.
 
 Cross-platform (Linux/macOS/Windows), stdlib only.
 
     python scripts/sandbox.py setup     # create ./sandbox venv + isolated store + project
     python scripts/sandbox.py enter      # open a subshell wired to the sandbox
-    python scripts/sandbox.py run -- status        # run a one-off theorem command
+    python scripts/sandbox.py run -- status        # run a one-off tait command
     python scripts/sandbox.py run -- install the-ai-theorem/canon
     python scripts/sandbox.py clean                 # delete ./sandbox
 """
@@ -43,8 +43,8 @@ def _venv_python() -> Path:
     return _venv_bin() / ("python.exe" if IS_WIN else "python")
 
 
-def _theorem_exe() -> Path:
-    return _venv_bin() / ("theorem.exe" if IS_WIN else "theorem")
+def _tait_exe() -> Path:
+    return _venv_bin() / ("tait.exe" if IS_WIN else "tait")
 
 
 def _sandbox_env() -> dict:
@@ -80,7 +80,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print(f"  venv          : {VENV}")
     print(f"  global store  : {GLOBAL_HOME}   (THEOREM_GLOBAL_HOME)")
     print(f"  test project  : {PROJECT}")
-    print(f"  theorem CLI   : {_theorem_exe()}")
+    print(f"  tait CLI      : {_tait_exe()}")
     print("\nNext:")
     print("  python scripts/sandbox.py enter")
     print("  python scripts/sandbox.py run -- install the-ai-theorem/canon")
@@ -88,14 +88,14 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 
 def _ensure_ready() -> None:
-    if not _theorem_exe().exists():
+    if not _tait_exe().exists():
         print("[sandbox] not set up yet — run: python scripts/sandbox.py setup", file=sys.stderr)
         raise SystemExit(1)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     _ensure_ready()
-    cmd = [str(_theorem_exe()), *args.args]
+    cmd = [str(_tait_exe()), *args.args]
     return subprocess.run(cmd, cwd=str(PROJECT), env=_sandbox_env()).returncode
 
 
@@ -104,7 +104,7 @@ def cmd_enter(args: argparse.Namespace) -> int:
     env = _sandbox_env()
     print(f"[sandbox] entering subshell in {PROJECT}")
     print(f"[sandbox] THEOREM_GLOBAL_HOME={GLOBAL_HOME}")
-    print("[sandbox] the 'theorem' / 'canon' commands are on PATH. Type 'exit' to leave.")
+    print("[sandbox] the 'tait' command is on PATH. Type 'exit' to leave.")
     if IS_WIN:
         shell = os.environ.get("COMSPEC", "cmd.exe")
         cmd = [shell]
@@ -137,8 +137,8 @@ def main(argv=None) -> int:
     p_setup = sub.add_parser("setup", help="create ./sandbox venv + isolated store + project")
     p_setup.add_argument("--force", action="store_true", help="recreate the venv from scratch")
     sub.add_parser("enter", help="open a subshell wired to the sandbox")
-    p_run = sub.add_parser("run", help="run a one-off 'theorem' command in the sandbox")
-    p_run.add_argument("args", nargs=argparse.REMAINDER, help="args after '--' passed to theorem")
+    p_run = sub.add_parser("run", help="run a one-off 'tait' command in the sandbox")
+    p_run.add_argument("args", nargs=argparse.REMAINDER, help="args after '--' passed to tait")
     sub.add_parser("clean", help="delete ./sandbox")
 
     args = parser.parse_args(argv)

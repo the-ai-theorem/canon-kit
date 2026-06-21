@@ -42,8 +42,8 @@ if [ "$_is_sandbox" -eq 1 ]; then
     esac
   done
 
-  _log()  { printf '[tait] %s\n' "$*" >&2; }
-  _die()  { printf '[tait] error: %s\n' "$*" >&2; exit 1; }
+  _log()  { printf '[theorem] %s\n' "$*" >&2; }
+  _die()  { printf '[theorem] error: %s\n' "$*" >&2; exit 1; }
   _have() { command -v "$1" >/dev/null 2>&1; }
   _sandbox_home="$(pwd)/sandbox"
 
@@ -100,17 +100,57 @@ EOF
 
   cat > "$_loader" <<'EOF'
 #!/bin/sh
-# tait loader — sourced from your shell profile. Adds the tait launcher to PATH.
-THEOREM_DIR="${THEOREM_DIR:-$HOME/.theorem}"
-case ":${PATH}:" in
-  *":${THEOREM_DIR}/bin:"*) ;;
-  *) PATH="${THEOREM_DIR}/bin:${PATH}" ;;
-esac
-export THEOREM_DIR PATH
+# tait loader — *source* this from your shell profile to put `tait` on PATH.
+# Sourcing adds the launcher to PATH for the current shell; running it directly
+# (./tait.sh) only prints usage, since a child process can't change your PATH.
+
+# Detect sourced-vs-executed across sh / bash / zsh.
+_tait_sourced=0
+if [ -n "${BASH_SOURCE:-}" ]; then
+  [ "${BASH_SOURCE}" != "${0}" ] && _tait_sourced=1
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  case "${ZSH_EVAL_CONTEXT:-}" in *file*) _tait_sourced=1 ;; esac
+else
+  case "${0##*/}" in tait.sh) _tait_sourced=0 ;; *) _tait_sourced=1 ;; esac
+fi
+
+if [ "${_tait_sourced}" = "1" ]; then
+  THEOREM_DIR="${THEOREM_DIR:-$HOME/.theorem}"
+  case ":${PATH}:" in
+    *":${THEOREM_DIR}/bin:"*) ;;
+    *) PATH="${THEOREM_DIR}/bin:${PATH}" ;;
+  esac
+  export THEOREM_DIR PATH
+  unset _tait_sourced
+else
+  # Executed directly: a child process can't change the parent shell's PATH, but we can
+  # still locate tait and show its help. Resolve THEOREM_DIR from env, else this file's dir.
+  if [ -z "${THEOREM_DIR:-}" ]; then
+    case "$0" in
+      */*) THEOREM_DIR=$(CDPATH= cd -- "${0%/*}" 2>/dev/null && pwd) ;;
+    esac
+    [ -n "${THEOREM_DIR:-}" ] || THEOREM_DIR="$HOME/.theorem"
+  fi
+  cat <<'USAGE'
+tait.sh is a shell loader — *source* it to put `tait` on your PATH for this shell:
+  . "$THEOREM_DIR/tait.sh"     # new terminals do this automatically (shell profile)
+
+Showing `tait --help`:
+
+USAGE
+  _tait="${THEOREM_DIR}/bin/tait"
+  if [ -x "$_tait" ]; then
+    "$_tait" --help
+  else
+    echo "tait launcher not found at ${_tait}" >&2
+    exit 1
+  fi
+fi
 EOF
+  chmod +x "$_loader"
 
   _profile="${_sandbox_home}/.profile"
-  _begin="# >>> tait (canon-kit) initialize >>>"
+  _begin="# >>> theorem (canon-kit) initialize >>>"
   if [ -f "$_profile" ] && grep -qF "$_begin" "$_profile" 2>/dev/null; then
     _log "profile already configured: $_profile"
   else
@@ -118,7 +158,7 @@ EOF
       printf '\n%s\n' "$_begin"
       printf '%s\n' 'export THEOREM_DIR="$HOME/.theorem"'
       printf '%s\n' '[ -s "$THEOREM_DIR/tait.sh" ] && \. "$THEOREM_DIR/tait.sh"  # This loads tait'
-      printf '%s\n' "# <<< tait (canon-kit) initialize <<<"
+      printf '%s\n' "# <<< theorem (canon-kit) initialize <<<"
     } >> "$_profile"
     _log "added tait to profile: $_profile"
   fi
