@@ -47,8 +47,8 @@ curl -o- https://raw.githubusercontent.com/the-ai-theorem/canon-kit/v0.0.1/insta
   | bash -s -- the-ai-theorem/canon
 ```
 
-> **Do not use `main` in the URL.** The `main` branch ships a stub `install.sh` that only
-> prints instructions and exits — only tagged releases actually install.
+> **Do not use `main` in the URL.** The `main` branch is the repository's description only —
+> it contains just the README and LICENSE, with no `install.sh`. Only tagged releases install.
 
 ## 3. Usage
 
