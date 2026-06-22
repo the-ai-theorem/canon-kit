@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "alpha/**", "draft/**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+# Cancel superseded runs for the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (py${{ matrix.python-version }} · ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # min supported, mid, latest (pyproject: requires-python >=3.9)
+        python-version: ["3.9", "3.12", "3.13"]
+    env:
+      # The shell installer test resolves canon's latest tag via the GitHub API; a token
+      # avoids unauthenticated rate limits. (Tests still pass offline — it's tolerated.)
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Show versions
+        run: |
+          python --version
+          python -c "import sys; print('exe:', sys.executable)"
+
+      # Pure-stdlib package: nothing to pip install. Just confirm it imports + runs.
+      - name: Smoke-check the CLI
+        run: python -m packages version
+
+      - name: Run test suite (stdlib unittest)
+        run: python -m unittest discover -s test -t . -v
+
+  shellcheck:
+    name: shell lint (install scripts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: bash syntax check
+        run: |
+          for f in install.sh scripts/release-install.sh scripts/render-readme-quickstart.sh; do
+            echo "bash -n $f"; bash -n "$f"
+          done
+
+      # Advisory: surfaces shellcheck suggestions without blocking the build (these scripts
+      # are color/printf-heavy and intentionally use some patterns shellcheck flags).
+      - name: shellcheck (advisory)
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y shellcheck
+          # SC1091: don't follow sourced files; SC2016: intentional single-quoted $vars in heredocs
+          shellcheck -e SC1091,SC2016 install.sh scripts/release-install.sh scripts/render-readme-quickstart.sh

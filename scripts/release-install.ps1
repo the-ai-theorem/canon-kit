@@ -162,29 +162,46 @@ function Find-PythonExe {
 }
 
 # ---------------------------------------------------------------------------
-# Write launcher (bin\tait.cmd) + loader (tait.ps1)
+# Create the per-install virtualenv. tait is pure-stdlib and runs from src\, so the venv
+# needs no pip (--without-pip: leaner, faster, no ensurepip side effects) — it just gives
+# the launcher a stable, isolated interpreter. Best-effort: if `python -m venv` fails the
+# launcher falls back to the baked system interpreter.
 # ---------------------------------------------------------------------------
-function Write-Launcher([string]$PyExe) {
-    New-Item -ItemType Directory -Path $script:BinDir -Force | Out-Null
-    # bin\tait.cmd — self-contained launcher. Source path + interpreter baked in.
-    $cmd = @"
-@echo off
-set "PYTHONPATH=$script:SrcDir;%PYTHONPATH%"
-"$PyExe" -m packages %*
-"@
-    Set-Content -Path $script:Launcher -Value $cmd -Encoding ASCII
+function New-TaitVenv([string]$PyExe) {
+    $venvPy = Join-Path $script:TheoremDir 'venv\Scripts\python.exe'
+    if (Test-Path $venvPy) { Write-TaitLog "reusing virtualenv: $script:TheoremDir\venv"; return }
+    & $PyExe -m venv --without-pip (Join-Path $script:TheoremDir 'venv') 2>$null
+    if (($LASTEXITCODE -eq 0) -and (Test-Path $venvPy)) {
+        Write-TaitLog "created virtualenv: $script:TheoremDir\venv"
+    } else {
+        Write-TaitWarn 'could not create a venv — tait will use system python'
+        Remove-Item -Recurse -Force (Join-Path $script:TheoremDir 'venv') -ErrorAction SilentlyContinue
+    }
 }
 
-function Write-Loader {
-    # tait.ps1 — dot-sourced from the PowerShell profile; exports THEOREM_DIR and ensures
-    # the launcher is on PATH for the current session (new shells get it via the User PATH).
-    $ps = @"
-# tait loader — dot-sourced from your PowerShell profile.
-if (-not `$env:THEOREM_DIR) { `$env:THEOREM_DIR = '$script:TheoremDir' }
-`$taitBin = Join-Path `$env:THEOREM_DIR 'bin'
-if (`$env:PATH -notlike "*`$taitBin*") { `$env:PATH = "`$taitBin;`$env:PATH" }
-"@
-    Set-Content -Path $script:Loader -Value $ps -Encoding UTF8
+# ---------------------------------------------------------------------------
+# Write launcher (bin\tait.cmd) + loader (tait.ps1)
+# Both come from packages/bootstrap.py (single source of truth), rendered by
+# `tait bootstrap-files` — the same path `tait self-update` uses, so the installer and the
+# updater can never drift. Requires src\ to already be in place.
+# ---------------------------------------------------------------------------
+function Write-BootstrapFiles([string]$PyExe) {
+    New-Item -ItemType Directory -Path $script:BinDir -Force | Out-Null
+    $prevPyPath = $env:PYTHONPATH
+    $prevSafe   = $env:PYTHONSAFEPATH
+    $prevCwd    = (Get-Location).Path
+    $env:PYTHONPATH = $script:SrcDir
+    $env:PYTHONSAFEPATH = '1'
+    # Run from $TheoremDir (no top-level packages\) so CWD can't shadow the import.
+    Set-Location -LiteralPath $script:TheoremDir
+    try {
+        & $PyExe -m packages bootstrap-files --theorem-dir $script:TheoremDir --python $PyExe --platform windows
+        if ($LASTEXITCODE -ne 0) { throw "bootstrap-files exited $LASTEXITCODE" }
+    } finally {
+        Set-Location -LiteralPath $prevCwd
+        $env:PYTHONPATH = $prevPyPath
+        $env:PYTHONSAFEPATH = $prevSafe
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -255,7 +272,11 @@ if ($Sandbox) {
 
 $py = Find-PythonExe
 if (-not $py) {
-    Write-TaitErr 'Python 3.9+ is required but was not found — install Python 3.9+ and re-run'
+    Write-TaitErr 'Python 3.9+ is required but was not found.'
+    Write-TaitErr 'Install Python, then re-run this installer. Options:'
+    Write-TaitErr '  - Download from https://www.python.org/downloads/ (tick "Add python.exe to PATH")'
+    Write-TaitErr '  - winget install Python.Python.3.12'
+    Write-TaitErr '  - uv (https://astral.sh/uv), then:  uv python install'
     exit 1
 }
 
@@ -287,8 +308,8 @@ Copy-Item -Path (Join-Path $extracted.FullName 'packages') -Destination (Join-Pa
 $pyproj = Join-Path $extracted.FullName 'pyproject.toml'
 if (Test-Path $pyproj) { Copy-Item -Path $pyproj -Destination (Join-Path $script:SrcDir 'pyproject.toml') -Force }
 
-Write-Launcher $py
-Write-Loader
+New-TaitVenv $py
+Write-BootstrapFiles $py
 
 # Make the launcher usable in THIS session for verify + passthrough.
 if ($env:PATH -notlike "*$script:BinDir*") { $env:PATH = "$script:BinDir;$env:PATH" }

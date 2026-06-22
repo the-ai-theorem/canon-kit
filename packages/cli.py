@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Brand help by the actual invoked command name (argv[0]). The self-contained
     # launcher runs `python -m packages`, so fall back to "tait" for that and `-c`/`-m`.
     _prog = os.path.basename(sys.argv[0] or "")
-    if not _prog or _prog in ("__main__.py", "-c", "-m"):
+    if not _prog or _prog in ("__main__.py", "_tait.py", "-c", "-m"):
         _prog = "tait"
     parser = argparse.ArgumentParser(
         prog=_prog,
@@ -73,6 +73,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_out = sub.add_parser("outdated", help="compare the installed canon to the latest release tag")
     p_out.add_argument("--dest", default=".", help="project root (default: .)")
 
+    p_chk = sub.add_parser("check-updates", help="once-a-day update notice used by the shell loader")
+    p_chk.add_argument("--quiet", action="store_true", help="loader mode: throttle to once/day, print only when an update exists")
+    p_chk.add_argument("--force", action="store_true", help="ignore the once-a-day throttle")
+
     p_remove = sub.add_parser("remove", help="drop the project canon, or purge a cached version")
     p_remove.add_argument("target", nargs="?", help="<repo-id>[@<version>] (required with --global)")
     p_remove.add_argument("--global", dest="global_", action="store_true", help="purge from the global cache")
@@ -81,6 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_su = sub.add_parser("self-update", help="upgrade the canon-kit CLI to the latest release")
     p_su.add_argument("--force", action="store_true", help="reinstall even if already current")
+    p_su.add_argument("--local", help="update from a local source tree instead of downloading")
+
+    # bootstrap-files (internal): (re)write the launcher + loader from packages/bootstrap.py
+    p_bf = sub.add_parser("bootstrap-files", help="(internal) regenerate the launcher + loader files")
+    p_bf.add_argument("--theorem-dir", dest="theorem_dir", help="install home (default: the running install)")
+    p_bf.add_argument("--python", help="interpreter to bake into the Windows launcher (default: current)")
+    p_bf.add_argument("--platform", default="auto", choices=["auto", "unix", "windows"])
 
     # config get|set|list -----------------------------------------------------
     cfg = sub.add_parser("config", help="get/set/list kit configuration")
@@ -378,6 +389,29 @@ def cmd_outdated(args: argparse.Namespace, store: GlobalStore) -> int:
     return 0
 
 
+def cmd_check_updates(args: argparse.Namespace, store: GlobalStore) -> int:
+    from . import notify
+
+    if args.quiet:
+        # Loader path: throttled, fully silent on any failure, one stderr line per notice.
+        try:
+            for line in notify.run_loader_check(store, force=args.force):
+                common.log(line)
+        except Exception:
+            pass
+        return 0
+
+    # Manual path: always check now (bypass throttle), report verbosely.
+    notices = notify.collect_notices(store)
+    notify.write_stamp(store)
+    if not notices:
+        common.log("up to date.")
+        return 0
+    for line in notices:
+        print(line)
+    return 0
+
+
 def cmd_remove(args: argparse.Namespace, store: GlobalStore) -> int:
     installer.remove(store, target=args.target, global_=args.global_,
                      dest=Path(args.dest), all_=args.all_)
@@ -385,23 +419,18 @@ def cmd_remove(args: argparse.Namespace, store: GlobalStore) -> int:
 
 
 def cmd_self_update(args: argparse.Namespace, store: GlobalStore) -> int:
-    kit_repo = os.environ.get("CANON_KIT_REPO", "the-ai-theorem/canon-kit")
-    common.log("checking for canon-kit updates...")
-    latest = release.resolve_latest_release(f"https://github.com/{kit_repo}.git")
-    if latest is None:
-        common.die("could not resolve the latest canon-kit release (set GITHUB_TOKEN to avoid rate limits)")
-    if not args.force and release.same_version(latest.tag, __version__):
-        common.log(f"already at canon-kit v{__version__} — nothing to do")
-        return 0
-    common.log(f"upgrading canon-kit {__version__} -> {latest.tag}...")
-    src = f"git+https://github.com/{kit_repo}.git@{latest.tag}"
-    if common.have("uv"):
-        common.run(["uv", "tool", "install", "--force", src])
-    elif common.have("pipx"):
-        common.run(["pipx", "install", "--force", src])
-    else:
-        common.run([sys.executable, "-m", "pip", "install", "--user", "--upgrade", src])
-    common.log("canon-kit upgraded.")
+    from . import selfupdate
+
+    selfupdate.self_update(force=args.force, local=args.local)
+    return 0
+
+
+def cmd_bootstrap_files(args: argparse.Namespace) -> int:
+    from . import selfupdate
+
+    written = selfupdate.write_bootstrap_files(args.theorem_dir, args.python, args.platform)
+    for path in written:
+        common.log(f"wrote {path}")
     return 0
 
 
@@ -589,8 +618,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             "install": lambda: cmd_install(args, store),
             "update": lambda: cmd_update(args, store),
             "outdated": lambda: cmd_outdated(args, store),
+            "check-updates": lambda: cmd_check_updates(args, store),
             "remove": lambda: cmd_remove(args, store),
             "self-update": lambda: cmd_self_update(args, store),
+            "bootstrap-files": lambda: cmd_bootstrap_files(args),
             "init": lambda: cmd_init(args, store),
             "lang": lambda: cmd_lang(args, store),
             "tr": lambda: cmd_tr(args, store),

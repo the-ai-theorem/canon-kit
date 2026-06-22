@@ -87,6 +87,11 @@ class GlobalStore:
     def config_path(self) -> Path:
         return self.home / "config.json"
 
+    @property
+    def update_check_file(self) -> Path:
+        """Stamp recording the date of the last loader update-check (one line: YYYY-MM-DD)."""
+        return self.home / ".update-check"
+
     def ensure(self) -> None:
         for d in (self.canon_root, self.plugins_root, self.memory_dir, self.bin_dir):
             d.mkdir(parents=True, exist_ok=True)
@@ -107,6 +112,24 @@ class GlobalStore:
     def write_last_installed(self, value: str) -> None:
         self.canon_root.mkdir(parents=True, exist_ok=True)
         self._last_installed_file().write_text(value + "\n", encoding="utf-8")
+
+    # -- canon repo url marker -------------------------------------------------
+    # The cached source dir is keyed by a filesystem slug (``owner-name``) that loses the
+    # original URL. We record the URL alongside it so a project-less, global update check
+    # (run from a shell with no .theorem/ in cwd) can still resolve each canon's latest tag.
+    def _repo_url_file(self, repo_id: str) -> Path:
+        return self.canon_root / repo_id / "repo.url"
+
+    def read_repo_url(self, repo_id: str) -> Optional[str]:
+        f = self._repo_url_file(repo_id)
+        if f.exists():
+            return f.read_text(encoding="utf-8").strip() or None
+        return None
+
+    def write_repo_url(self, repo_id: str, url: str) -> None:
+        f = self._repo_url_file(repo_id)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(url.strip() + "\n", encoding="utf-8")
 
     # -- discovery -------------------------------------------------------------
     def discover_installed(self) -> List[InstalledSource]:

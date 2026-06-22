@@ -81,20 +81,36 @@ if (($args -contains '--sandbox') -or ($args -contains '-Sandbox')) {
     Copy-Item -Path "$root\packages" -Destination (Join-Path $srcDir 'packages') -Recurse -Force
     if (Test-Path "$root\pyproject.toml") { Copy-Item -Path "$root\pyproject.toml" -Destination (Join-Path $srcDir 'pyproject.toml') -Force }
 
-    $cmd = @"
-@echo off
-set "PYTHONPATH=$srcDir;%PYTHONPATH%"
-"$py" -m packages %*
-"@
-    Set-Content -Path $launcher -Value $cmd -Encoding ASCII
+    # Create the per-install venv (mirrors a real install). Pure-stdlib CLI that runs from
+    # src\, so the venv needs no pip (--without-pip) — it just gives the launcher a stable
+    # interpreter. Best-effort; falls back to system python.
+    $venvPy = Join-Path $theoremDir 'venv\Scripts\python.exe'
+    & $py -m venv --without-pip (Join-Path $theoremDir 'venv') 2>$null
+    if (($LASTEXITCODE -eq 0) -and (Test-Path $venvPy)) {
+        _Log "created virtualenv: $theoremDir\venv"
+    } else {
+        Write-Host "[theorem] warning: could not create a venv - tait will use system python" -ForegroundColor Yellow
+        Remove-Item -Recurse -Force (Join-Path $theoremDir 'venv') -ErrorAction SilentlyContinue
+    }
 
-    $ps = @"
-# tait loader — dot-sourced from your PowerShell profile.
-if (-not `$env:THEOREM_DIR) { `$env:THEOREM_DIR = '$theoremDir' }
-`$taitBin = Join-Path `$env:THEOREM_DIR 'bin'
-if (`$env:PATH -notlike "*`$taitBin*") { `$env:PATH = "`$taitBin;`$env:PATH" }
-"@
-    Set-Content -Path $loader -Value $ps -Encoding UTF8
+    # Launcher + loader come from packages/bootstrap.py (single source of truth), rendered
+    # by `tait bootstrap-files` — the same path the release installer and `tait self-update`
+    # use, so the three can never drift. Run from $theoremDir (no top-level packages\) so
+    # the caller's CWD can't shadow the import. Writes bin\tait.cmd and tait.ps1.
+    $prevPyPath = $env:PYTHONPATH
+    $prevSafe   = $env:PYTHONSAFEPATH
+    $prevCwd    = (Get-Location).Path
+    $env:PYTHONPATH = $srcDir
+    $env:PYTHONSAFEPATH = '1'
+    Set-Location -LiteralPath $theoremDir
+    try {
+        & $py -m packages bootstrap-files --theorem-dir $theoremDir --python $py --platform windows
+        if ($LASTEXITCODE -ne 0) { _Err "bootstrap-files failed"; exit 1 }
+    } finally {
+        Set-Location -LiteralPath $prevCwd
+        $env:PYTHONPATH = $prevPyPath
+        $env:PYTHONSAFEPATH = $prevSafe
+    }
 
     if ($env:PATH -notlike "*$binDir*") { $env:PATH = "$binDir;$env:PATH" }
 

@@ -60,6 +60,7 @@ tait install the-ai-theorem/canon   # cache canon globally + link this project
 tait outdated            # compare installed canon to the latest release tag
 tait update              # re-fetch + rebuild this project's canon
 tait update --latest     # move to canon's newest release tag
+tait check-updates       # one-line "update available" notice (run by the shell loader)
 tait domain list         # installed + available domains
 tait domain add sw-development
 tait doctor              # verify the environment
@@ -72,6 +73,22 @@ Run from a checkout without installing (pure stdlib; no uv needed):
 ```bash
 PYTHONPATH=. python3 -m packages status
 ```
+
+### Automatic update notice
+
+The shell loader (`tait.sh`, sourced from your profile) runs a **once-a-day**,
+non-blocking check in interactive shells: if a newer canon release exists, it prints a
+single line such as
+
+```
+[theorem] canon: update available v1.0.0 → v1.1.0  (run: tait update --latest)
+```
+
+It checks the canon for the project in your current directory, or — if you are not inside
+a project — every canon cached in the global store. A one-line date stamp
+(`$THEOREM_DIR/.update-check`) gates it, so `tait` is spawned at most once per calendar
+day and shell startup otherwise pays nothing; any network failure is silent. There is **no
+background process**. Opt out by exporting `THEOREM_NO_UPDATE_NOTIFIER=1`.
 
 ## 4. Contact
 

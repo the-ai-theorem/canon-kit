@@ -136,6 +136,9 @@ def install(
     )
     common.log(f"project linked: {project.manifest_path}")
 
+    # Record the original repo URL so a project-less global update check can resolve it.
+    store.write_repo_url(repo_id, url)
+
     return {
         "repo_id": repo_id,
         "version": version,

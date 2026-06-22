@@ -165,78 +165,36 @@ _find_python() {
   return 1
 }
 
-# ---- write the launcher + loader --------------------------------------------
-_write_launcher() {
-  mkdir -p "$BIN_DIR"
-  # bin/tait — self-contained launcher. The kit source path is baked in; Python is
-  # resolved at runtime so the launcher keeps working if python3/python moves on PATH.
-  cat > "$TAIT" <<EOF
-#!/bin/sh
-# tait — canon-kit launcher (self-contained; runs the bundled Python source).
-TAIT_SRC="${SRC_DIR}"
-for _py in python3 python; do
-  command -v "\$_py" >/dev/null 2>&1 && exec env PYTHONPATH="\${TAIT_SRC}\${PYTHONPATH:+:\$PYTHONPATH}" "\$_py" -m packages "\$@"
-done
-echo "tait: Python 3.9+ is required but was not found on PATH" >&2
-exit 1
-EOF
-  chmod +x "$TAIT"
+# ---- create the per-install virtualenv --------------------------------------
+# tait is pure-stdlib and runs straight from src/, so this venv needs no pip and carries no
+# packages (hence --without-pip: leaner, faster, and avoids ensurepip side effects). It
+# exists only to give the launcher a stable, isolated interpreter, independent of whatever
+# python3 happens to be on PATH later. Best-effort: if `python -m venv` is unavailable (e.g.
+# Debian/Ubuntu without the python3-venv package) we skip it and fall back to system python.
+_make_venv() {
+  if [ -x "${THEOREM_DIR}/venv/bin/python" ]; then
+    log "reusing virtualenv: ${THEOREM_DIR}/venv"
+    return 0
+  fi
+  if "$PY" -m venv --without-pip "${THEOREM_DIR}/venv" >/dev/null 2>&1; then
+    log "created virtualenv: ${THEOREM_DIR}/venv"
+  else
+    warn "could not create a venv (is the python3-venv package installed?) — tait will use system python"
+    rm -rf "${THEOREM_DIR}/venv"
+  fi
 }
 
-_write_loader() {
-  # tait.sh — sourced from the shell profile; puts $THEOREM_DIR/bin on PATH (idempotently).
-  # When *executed* directly (./tait.sh) it prints usage instead, since a child process
-  # cannot change the parent shell's PATH.
-  cat > "$LOADER" <<'EOF'
-#!/bin/sh
-# tait loader — *source* this from your shell profile to put `tait` on PATH.
-# Sourcing adds the launcher to PATH for the current shell; running it directly
-# (./tait.sh) only prints usage, since a child process can't change your PATH.
-
-# Detect sourced-vs-executed across sh / bash / zsh.
-_tait_sourced=0
-if [ -n "${BASH_SOURCE:-}" ]; then
-  [ "${BASH_SOURCE}" != "${0}" ] && _tait_sourced=1
-elif [ -n "${ZSH_VERSION:-}" ]; then
-  case "${ZSH_EVAL_CONTEXT:-}" in *file*) _tait_sourced=1 ;; esac
-else
-  case "${0##*/}" in tait.sh) _tait_sourced=0 ;; *) _tait_sourced=1 ;; esac
-fi
-
-if [ "${_tait_sourced}" = "1" ]; then
-  THEOREM_DIR="${THEOREM_DIR:-$HOME/.theorem}"
-  case ":${PATH}:" in
-    *":${THEOREM_DIR}/bin:"*) ;;
-    *) PATH="${THEOREM_DIR}/bin:${PATH}" ;;
-  esac
-  export THEOREM_DIR PATH
-  unset _tait_sourced
-else
-  # Executed directly: a child process can't change the parent shell's PATH, but we can
-  # still locate tait and show its help. Resolve THEOREM_DIR from env, else this file's dir.
-  if [ -z "${THEOREM_DIR:-}" ]; then
-    case "$0" in
-      */*) THEOREM_DIR=$(CDPATH= cd -- "${0%/*}" 2>/dev/null && pwd) ;;
-    esac
-    [ -n "${THEOREM_DIR:-}" ] || THEOREM_DIR="$HOME/.theorem"
-  fi
-  cat <<'USAGE'
-tait.sh is a shell loader — *source* it to put `tait` on your PATH for this shell:
-  . "$THEOREM_DIR/tait.sh"     # new terminals do this automatically (shell profile)
-
-Showing `tait --help`:
-
-USAGE
-  _tait="${THEOREM_DIR}/bin/tait"
-  if [ -x "$_tait" ]; then
-    "$_tait" --help
-  else
-    echo "tait launcher not found at ${_tait}" >&2
-    exit 1
-  fi
-fi
-EOF
-  chmod +x "$LOADER"
+# ---- write the launcher + loader --------------------------------------------
+# Both files come from packages/bootstrap.py (the single source of truth), rendered by
+# `tait bootstrap-files`. This is what keeps updates reinstall-free: `tait self-update`
+# regenerates these exact files from the new code, so the installer and the updater can
+# never drift. Requires src/ to already be in place (copied above).
+_write_bootstrap_files() {
+  # Run from $THEOREM_DIR (which has no top-level packages/) so the caller's CWD can never
+  # shadow the import — robust even on Python 3.9/3.10 that ignore PYTHONSAFEPATH.
+  ( cd "$THEOREM_DIR" && PYTHONSAFEPATH=1 PYTHONPATH="$SRC_DIR" "$PY" -m packages bootstrap-files \
+      --theorem-dir "$THEOREM_DIR" --platform unix ) \
+    || die "could not generate the launcher/loader (bootstrap-files failed)"
 }
 
 # ---- inject the nvm-style block into the shell profile -----------------------
@@ -336,8 +294,8 @@ mkdir -p "$SRC_DIR"
 cp -R "${stage}/packages" "${SRC_DIR}/packages"
 [ -f "${stage}/pyproject.toml" ] && cp "${stage}/pyproject.toml" "${SRC_DIR}/pyproject.toml"
 
-_write_launcher
-_write_loader
+_make_venv
+_write_bootstrap_files
 
 # Make the launcher usable in THIS process for the verify + passthrough below.
 case ":${PATH}:" in *":${BIN_DIR}:"*) ;; *) export PATH="${BIN_DIR}:${PATH}" ;; esac

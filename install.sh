@@ -86,68 +86,23 @@ if [ "$_is_sandbox" -eq 1 ]; then
   cp -R "${_root}/packages" "${_src}/packages"
   [ -f "${_root}/pyproject.toml" ] && cp "${_root}/pyproject.toml" "${_src}/pyproject.toml"
 
-  cat > "$_tait" <<EOF
-#!/bin/sh
-# tait — canon-kit launcher (self-contained; runs the bundled Python source).
-TAIT_SRC="${_src}"
-for _py in python3 python; do
-  command -v "\$_py" >/dev/null 2>&1 && exec env PYTHONPATH="\${TAIT_SRC}\${PYTHONPATH:+:\$PYTHONPATH}" "\$_py" -m packages "\$@"
-done
-echo "tait: Python 3.9+ is required but was not found on PATH" >&2
-exit 1
-EOF
-  chmod +x "$_tait"
-
-  cat > "$_loader" <<'EOF'
-#!/bin/sh
-# tait loader — *source* this from your shell profile to put `tait` on PATH.
-# Sourcing adds the launcher to PATH for the current shell; running it directly
-# (./tait.sh) only prints usage, since a child process can't change your PATH.
-
-# Detect sourced-vs-executed across sh / bash / zsh.
-_tait_sourced=0
-if [ -n "${BASH_SOURCE:-}" ]; then
-  [ "${BASH_SOURCE}" != "${0}" ] && _tait_sourced=1
-elif [ -n "${ZSH_VERSION:-}" ]; then
-  case "${ZSH_EVAL_CONTEXT:-}" in *file*) _tait_sourced=1 ;; esac
-else
-  case "${0##*/}" in tait.sh) _tait_sourced=0 ;; *) _tait_sourced=1 ;; esac
-fi
-
-if [ "${_tait_sourced}" = "1" ]; then
-  THEOREM_DIR="${THEOREM_DIR:-$HOME/.theorem}"
-  case ":${PATH}:" in
-    *":${THEOREM_DIR}/bin:"*) ;;
-    *) PATH="${THEOREM_DIR}/bin:${PATH}" ;;
-  esac
-  export THEOREM_DIR PATH
-  unset _tait_sourced
-else
-  # Executed directly: a child process can't change the parent shell's PATH, but we can
-  # still locate tait and show its help. Resolve THEOREM_DIR from env, else this file's dir.
-  if [ -z "${THEOREM_DIR:-}" ]; then
-    case "$0" in
-      */*) THEOREM_DIR=$(CDPATH= cd -- "${0%/*}" 2>/dev/null && pwd) ;;
-    esac
-    [ -n "${THEOREM_DIR:-}" ] || THEOREM_DIR="$HOME/.theorem"
-  fi
-  cat <<'USAGE'
-tait.sh is a shell loader — *source* it to put `tait` on your PATH for this shell:
-  . "$THEOREM_DIR/tait.sh"     # new terminals do this automatically (shell profile)
-
-Showing `tait --help`:
-
-USAGE
-  _tait="${THEOREM_DIR}/bin/tait"
-  if [ -x "$_tait" ]; then
-    "$_tait" --help
+  # Create the per-install venv (mirrors a real install). tait is pure-stdlib and runs from
+  # src/, so the venv needs no pip (--without-pip) — it just gives the launcher a stable
+  # interpreter. Best-effort: on failure the launcher falls back to system python.
+  if "$_py" -m venv --without-pip "${_theorem_dir}/venv" >/dev/null 2>&1; then
+    _log "created virtualenv: ${_theorem_dir}/venv"
   else
-    echo "tait launcher not found at ${_tait}" >&2
-    exit 1
+    _log "warning: could not create a venv (python3-venv missing?) — tait will use system python"
+    rm -rf "${_theorem_dir}/venv"
   fi
-fi
-EOF
-  chmod +x "$_loader"
+
+  # Launcher + loader come from packages/bootstrap.py (single source of truth), rendered
+  # by `tait bootstrap-files` — the same path the release installer and `tait self-update`
+  # use, so the three can never drift. Run from $_theorem_dir (no top-level packages/) so
+  # the caller's CWD can't shadow the import. Writes ${_bin}/tait and ${_loader}.
+  ( cd "$_theorem_dir" && PYTHONSAFEPATH=1 PYTHONPATH="$_src" "$_py" -m packages bootstrap-files \
+      --theorem-dir "$_theorem_dir" --platform unix ) \
+    || _die "could not generate the launcher/loader (bootstrap-files failed)"
 
   _profile="${_sandbox_home}/.profile"
   _begin="# >>> theorem (canon-kit) initialize >>>"
@@ -177,7 +132,7 @@ EOF
   _log "sandbox verify: 'tait version' && 'status'"
   "$_tait" version >&2 || _die "verify failed: 'version' did not run"
   ( cd "${_sandbox_home}/project" 2>/dev/null && "$_tait" status >&2 ) || "$_tait" status >&2 || true
-  if env -i HOME="$_sandbox_home" PATH="/usr/bin:/bin" sh -lc 'command -v tait >/dev/null && tait version' >&2 2>/dev/null; then
+  if env -i HOME="$_sandbox_home" PYTHONDONTWRITEBYTECODE=1 PATH="/usr/bin:/bin" sh -lc 'command -v tait >/dev/null && tait version' >&2 2>/dev/null; then
     _log "fresh-shell check: profile block puts 'tait' on PATH ✓"
   fi
   cat >&2 <<EOF
