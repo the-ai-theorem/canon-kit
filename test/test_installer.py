@@ -33,12 +33,54 @@ def _fake_fetch_factory(record):
     return fake_fetch
 
 
+def _no_network_commit(test):
+    """Default resolve_commit to None so installer tests never hit the network.
+
+    With None, the cache key falls back to the sanitized ref — identical to pre-P0
+    behavior — which keeps the existing assertions valid. Tests that want to exercise
+    commit-keying override this with their own nested patch.
+    """
+    p = mock.patch.object(installer.release_mod, "resolve_commit", return_value=None)
+    test.addCleanup(p.stop)
+    p.start()
+
+
 class InstallDefaultVersionTest(TempCase):
     def setUp(self):
         super().setUp()
         self.store = GlobalStore(self.tmp / "global")
         self.project = self.tmp / "proj"
         self.project.mkdir()
+        _no_network_commit(self)
+
+    def test_commit_keys_cache_dir(self):
+        rec = {}
+        sha = "a" * 40
+        with mock.patch.object(
+            installer.release_mod, "resolve_latest_release",
+            return_value=LatestRelease("v1.2.3", "tags"),
+        ), mock.patch.object(
+            installer.release_mod, "resolve_commit", return_value=sha
+        ), mock.patch.object(
+            installer.source_mod, "fetch_source", side_effect=_fake_fetch_factory(rec)
+        ):
+            res = installer.install(self.store, "the-ai-theorem/canon", ref=None, dest=self.project)
+
+        # cache is keyed by the immutable commit; the tag is only a display label
+        self.assertEqual(res["commit"], sha)
+        self.assertEqual(res["cache_key"], sha)
+        self.assertEqual(res["version"], "v1.2.3")
+        self.assertTrue(
+            (self.store.source_dir("the-ai-theorem-canon", sha) / "core" / "index.json").exists()
+        )
+        manifest = installer.Project(self.project).manifest()
+        self.assertEqual(manifest["canon_commit"], sha)
+        self.assertEqual(manifest["canon_cache_key"], sha)
+        self.assertEqual(manifest["canon_version"], "v1.2.3")
+        # source.json records the ref <-> commit mapping
+        meta = self.store.read_source_meta("the-ai-theorem-canon", sha)
+        self.assertEqual(meta["resolved_ref"], "v1.2.3")
+        self.assertEqual(meta["resolved_commit"], sha)
 
     def test_no_ref_uses_latest_release_tag(self):
         rec = {}
@@ -98,6 +140,7 @@ class UpdateRemoveTest(TempCase):
         self.store = GlobalStore(self.tmp / "global")
         self.project = self.tmp / "proj"
         self.project.mkdir()
+        _no_network_commit(self)
 
     def _install_v1(self):
         rec = {}

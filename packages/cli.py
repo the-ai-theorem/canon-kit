@@ -214,7 +214,19 @@ def _core_dir(project: Project) -> Path:
     cp = manifest.get("core_path")
     if not cp:
         common.die("project manifest has no core_path — re-run 'tait install'")
-    return Path(cp)
+    core = Path(cp)
+    if not (core / "core.compact.md").is_file():
+        repo = manifest.get("canon_repo") or manifest.get("canon_repo_id") or "<git-url>"
+        common.die(
+            "canon core not found at:\n"
+            f"    {core}\n"
+            "The canon is not installed here (or the global cache was cleared), so there "
+            "is\nnothing to generate rules from. Install the canon first:\n"
+            f"    tait install {repo}\n"
+            "or, if this project was installed before, rebuild it:\n"
+            "    tait update"
+        )
+    return core
 
 
 def _config_pref_project(store: GlobalStore) -> Config:
@@ -241,7 +253,9 @@ def cmd_status(store: GlobalStore) -> int:
     print("installed canon sources:")
     if installed:
         for src in installed:
-            print(f"  - {src.repo_id} @ {src.version}   ({src.path})")
+            # ``version`` is now a commit SHA; show the human ref when source.json has it.
+            label = f"{src.ref} ({src.version[:12]})" if src.ref else src.version
+            print(f"  - {src.repo_id} @ {label}   ({src.path})")
     else:
         print("  (none yet — 'tait install <git-url>')")
 

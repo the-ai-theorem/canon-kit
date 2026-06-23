@@ -126,3 +126,30 @@ def resolve_latest_release(repo_url: str, timeout: int = 10) -> Optional[LatestR
         return None
     newest = max(names, key=version_key)
     return LatestRelease(newest, "tags")
+
+
+_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+
+
+def resolve_commit(repo_url: str, ref: str, timeout: int = 10) -> Optional[str]:
+    """Resolve ``ref`` (tag / branch / sha) to its immutable 40-hex commit SHA.
+
+    GitHub only. Returns ``None`` when the repo is not github.com, the ref does not
+    exist, or the API is unreachable — callers degrade to a sanitized-ref cache key
+    rather than failing. A ref that is already a full SHA is returned verbatim.
+    """
+    ref = (ref or "").strip()
+    if _SHA_RE.match(ref):
+        return ref.lower()
+    owner_name = _github_owner_name(repo_url)
+    if not owner_name:
+        return None
+    owner, name = owner_name
+    try:
+        data = _api_get(
+            f"https://api.github.com/repos/{owner}/{name}/commits/{ref}", timeout=timeout
+        )
+    except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
+        return None
+    sha = data.get("sha") if isinstance(data, dict) else None
+    return sha.lower() if isinstance(sha, str) and _SHA_RE.match(sha) else None

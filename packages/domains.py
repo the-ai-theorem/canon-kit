@@ -37,13 +37,19 @@ def cached_tree(store: GlobalStore, project: Project) -> Path:
     """Locate the global ``tree/`` for the canon this project installed."""
     manifest = project.manifest() or {}
     repo_id = manifest.get("canon_repo_id")
-    version = manifest.get("canon_version")
-    if not repo_id or not version:
-        common.die("project manifest is missing canon_repo_id/canon_version")
-    tree = store.source_dir(repo_id, version) / "tree"
+    # The cache directory is keyed by the commit (canon_cache_key); fall back to
+    # canon_commit, then the legacy canon_version, for manifests written before v3.
+    key = (
+        manifest.get("canon_cache_key")
+        or manifest.get("canon_commit")
+        or manifest.get("canon_version")
+    )
+    if not repo_id or not key:
+        common.die("project manifest is missing canon_repo_id/canon_cache_key")
+    tree = store.source_dir(repo_id, key) / "tree"
     if not tree.is_dir():
         common.die(
-            f"cached source tree not found for {repo_id}@{version} "
+            f"cached source tree not found for {repo_id}@{key} "
             f"(run 'tait update' to re-fetch)"
         )
     return tree

@@ -28,8 +28,9 @@ GLOBAL_HOME_ENV = "THEOREM_GLOBAL_HOME"
 
 class InstalledSource(NamedTuple):
     repo_id: str
-    version: str
+    version: str  # cache key: the immutable commit SHA, or a sanitized-ref fallback
     path: Path
+    ref: Optional[str] = None  # human ref (tag/branch) from source.json, when recorded
 
 
 def global_home() -> Path:
@@ -99,6 +100,20 @@ class GlobalStore:
     def source_dir(self, repo_id: str, version: str) -> Path:
         return self.canon_root / repo_id / version
 
+    # -- per-cache-entry source metadata (source.json) -------------------------
+    # Records how a cached entry was resolved: requested ref -> resolved ref -> commit.
+    # This is the authoritative ref<->commit record (replacing the old "read the ref out
+    # of the compact bundle comment" hack) and lets `list`/`status` show a human ref
+    # even though the cache directory is keyed by an opaque commit SHA.
+    def source_meta_path(self, repo_id: str, key: str) -> Path:
+        return self.source_dir(repo_id, key) / "source.json"
+
+    def read_source_meta(self, repo_id: str, key: str) -> Optional[dict]:
+        return common.read_json(self.source_meta_path(repo_id, key), default=None)
+
+    def write_source_meta(self, repo_id: str, key: str, meta: dict) -> None:
+        common.write_json(self.source_meta_path(repo_id, key), meta)
+
     # -- last-installed pointer ------------------------------------------------
     def _last_installed_file(self) -> Path:
         return self.canon_root / "last-installed"
@@ -155,5 +170,7 @@ class GlobalStore:
                 repo_id, version = "(legacy)", parts[0]
             else:
                 continue
-            results.append(InstalledSource(repo_id, version, version_dir))
+            meta = common.read_json(version_dir / "source.json", default=None)
+            ref = meta.get("resolved_ref") if isinstance(meta, dict) else None
+            results.append(InstalledSource(repo_id, version, version_dir, ref))
         return results

@@ -24,7 +24,7 @@ from . import __version__, common, release as release_mod, source as source_mod
 from .project import Project, find_project
 from .store import GlobalStore, repo_id_from_url
 
-MANIFEST_SCHEMA = "theorem-manifest/v2"
+MANIFEST_SCHEMA = "theorem-manifest/v3"
 
 
 # --------------------------------------------------------------------------- #
@@ -40,6 +40,8 @@ def write_project_manifest(
     source: str,
     global_home: Path,
     core_path: Path,
+    commit: Optional[str] = None,
+    cache_key: Optional[str] = None,
     domains: Optional[list] = None,
 ) -> None:
     project.theorem_dir.mkdir(parents=True, exist_ok=True)
@@ -52,6 +54,10 @@ def write_project_manifest(
             "canon_repo_id": repo_id,
             "canon_version": version,
             "canon_ref": ref,
+            "canon_commit": commit,
+            # The directory key under ~/.theorem/canon/<repo-id>/<cache_key>/ — the commit
+            # when known, else a sanitized ref. Consumers (domains) locate the cache by this.
+            "canon_cache_key": cache_key or commit or version,
             "canon_source": source,
             "global_home": str(global_home),
             "core_path": str(core_path),
@@ -96,21 +102,43 @@ def install(
         resolved_ref = latest.tag
         explicit_ref = True  # check out this exact tag; no branch fallback
 
+    # ``version`` is the human display label (and the fallback cache key). The cache is
+    # keyed by the immutable commit when we can resolve it, so a moved tag/branch never
+    # silently reuses stale content (idempotency).
     version = source_mod.sanitize_version(resolved_ref)
-    target = store.source_dir(repo_id, version)
+
+    # Cheap up-front commit resolution (GitHub API) so an already-cached commit can be
+    # reused WITHOUT a full re-fetch. Degrades to None (offline / non-github / local).
+    prelim_commit: Optional[str] = None
+    if not local:
+        try:
+            prelim_commit = release_mod.resolve_commit(url, resolved_ref)
+        except Exception:  # noqa: BLE001 - resolution is best-effort
+            prelim_commit = None
+
+    cache_key = prelim_commit or version
+    resolved_commit = prelim_commit
+    target = store.source_dir(repo_id, cache_key)
     source_desc = f"cached:{target}"
 
     cached = (target / "core" / "index.json").exists()
     if cached and not force and not local:
-        common.log(f"{repo_id}@{version} already cached — relinking project")
-        resolved_ref = _manifest_ref(target, resolved_ref)
+        common.log(f"{repo_id}@{cache_key} already cached — relinking project")
+        meta = store.read_source_meta(repo_id, cache_key) or {}
+        resolved_ref = meta.get("resolved_ref") or _manifest_ref(target, resolved_ref)
+        resolved_commit = meta.get("resolved_commit") or resolved_commit
+        version = meta.get("version") or version
     else:
         with tempfile.TemporaryDirectory() as tmp:
             tree, source_desc, resolved_ref = source_mod.fetch_source(
                 url, resolved_ref, Path(tmp), local=local, explicit_ref=explicit_ref
             )
             version = source_mod.sanitize_version(resolved_ref)
-            target = store.source_dir(repo_id, version)
+            # Prefer the exact commit the tree is checked out at; fall back to the API
+            # pre-resolution, then to the sanitized ref when no commit is knowable.
+            resolved_commit = source_mod.commit_from_tree(tree) or prelim_commit
+            cache_key = resolved_commit or version
+            target = store.source_dir(repo_id, cache_key)
 
             source_mod.build_core(tree, target / "core", resolved_ref, source_desc)
 
@@ -119,8 +147,24 @@ def install(
                 shutil.rmtree(tree_dst)
             shutil.copytree(tree, tree_dst, ignore=shutil.ignore_patterns(".git"))
 
-        store.write_last_installed(f"{repo_id}@{version}")
-        common.log(f"cached {repo_id}@{version} at {target}")
+            store.write_source_meta(
+                repo_id,
+                cache_key,
+                {
+                    "repo": url,
+                    "repo_id": repo_id,
+                    "requested_ref": ref,
+                    "resolved_ref": resolved_ref,
+                    "resolved_commit": resolved_commit,
+                    "version": version,
+                    "cache_key": cache_key,
+                    "source": source_desc,
+                    "built_at": common.now_iso(),
+                },
+            )
+
+        store.write_last_installed(f"{repo_id}@{cache_key}")
+        common.log(f"cached {repo_id}@{version} ({cache_key}) at {target}")
 
     core_path = target / "core"
     project = Project(dest_root)
@@ -133,6 +177,8 @@ def install(
         source=source_desc,
         global_home=store.home,
         core_path=core_path,
+        commit=resolved_commit,
+        cache_key=cache_key,
     )
     common.log(f"project linked: {project.manifest_path}")
 
@@ -142,6 +188,8 @@ def install(
     return {
         "repo_id": repo_id,
         "version": version,
+        "commit": resolved_commit,
+        "cache_key": cache_key,
         "ref": resolved_ref,
         "core_path": core_path,
         "project": project.theorem_dir,

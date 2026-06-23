@@ -57,8 +57,32 @@ class LayoutConfig:
 
 
 def sanitize_version(ref: str) -> str:
-    """Make a ref safe as a single path component (``feature/x`` -> ``feature-x``)."""
+    """Make a ref safe as a single path component (``feature/x`` -> ``feature-x``).
+
+    This is a *display label* and a *fallback* cache key only. The cache is keyed by the
+    immutable commit SHA when it can be resolved (see ``commit_from_tree`` /
+    ``release.resolve_commit``); ``sanitize_version`` is used as the key solely when the
+    commit is unknowable (local trees, offline non-git installs).
+    """
     return re.sub(r"[^A-Za-z0-9._-]+", "-", ref).strip("-") or "version"
+
+
+_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+
+
+def commit_from_tree(tree: Path) -> Optional[str]:
+    """Return the 40-hex commit SHA a fetched ``tree`` is checked out at, or ``None``.
+
+    Works only for a git-cloned tree (``tree/.git`` present) with git on PATH; a GitHub
+    tarball extract or a local directory has no commit identity and yields ``None``.
+    """
+    if not (tree / ".git").exists() or not common.have("git"):
+        return None
+    res = common.run(
+        ["git", "-C", str(tree), "rev-parse", "HEAD"], check=False, capture=True
+    )
+    sha = (res.stdout or "").strip() if res.returncode == 0 else ""
+    return sha.lower() if _SHA_RE.match(sha) else None
 
 
 def normalize_repo_url(url: str) -> str:

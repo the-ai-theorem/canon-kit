@@ -140,14 +140,23 @@ class AgentRulesGenerator:
 the "the-ai-theorem" canon. The canon (included below) is the AUTHORITATIVE set of
 rules and restrictions every agent working in this repo must obey.
 
+WHY THE CANON EXISTS: it lets a user who does NOT know AI-agent theory, prompting
+technique, or the latest best practices still get optimal results. It distills proven
+human-AI collaboration practices into rules the agent applies AUTOMATICALLY. Author the
+rules file so the "{svc}" agent behaves like an expert collaborator by default, without
+the user having to prompt for it.
+
 TASK: Author the contents of the agent-rules file for the "{svc}" coding agent,
 optimized for how "{svc}" actually loads and applies rules per its current docs.
 
 Hard requirements for what you write:
-1. State that this project adopts the the-ai-theorem canon installed at .theorem/,
-   and that the agent MUST load .theorem/core/ before acting (full context:
-   .theorem/core/core.compact.md; selective: .theorem/core/index.json then the
-   referenced .theorem/core/raw/<doc> files).
+1. State that this project adopts the the-ai-theorem canon and that the agent MUST load
+   the canon before acting. The project stores only .theorem/manifest.json; its
+   "core_path" key is an absolute path into the shared ~/.theorem cache, regenerated per
+   machine by "tait install" (do NOT hardcode it). Resolve core_path from the manifest,
+   then load: full context <core_path>/core.compact.md; selective <core_path>/index.json
+   then the referenced <core_path>/raw/<doc> files. (If a local .theorem/core/ exists,
+   it may be read directly.)
 2. Encode the canon load priority (AGENTS L1: AGENTS.md, then theorem-config.md,
    then glossary/_INDEX.md, then knowledge/*, then domain/<name>/*).
 3. Encode the language policy: reply to the user in "{lp}"; write _docs_/ artifacts
@@ -162,6 +171,18 @@ Hard requirements for what you write:
    learn something reusable (a gotcha, a fix pattern, a project constraint), record it
    with "tait memory add --title \\"...\\" \\"<lesson>\\"" — it syncs to a
    shared global store so future sessions and other projects can reuse it.
+7. Clarify-first protocol (underspecified requests): when the user's request is missing
+   the information, constraints, or decisions needed to do it correctly, the agent MUST
+   ask targeted clarifying questions BEFORE acting — never silently guess or proceed on
+   unstated assumptions. Ask ONLY when the answer changes the outcome, risk, cost,
+   public-facing behavior, an irreversible action, security/data exposure, or the
+   architecture/scope; otherwise proceed and state the assumption you made in one line.
+   Keep the questions few and high-signal, batch them in one turn, propose a sensible
+   default for each, scale the bar to cost (a one-line edit needs none; an irreversible
+   or outward-facing action needs explicit confirmation), and once enough is known,
+   proceed without further nagging. This is a binding canon behavior, not optional
+   politeness — it is the main reason a brief human prompt still yields expert-quality
+   work.
 
 {hint}
 
@@ -173,6 +194,15 @@ correct file location, frontmatter, and section conventions for "{svc}".
 Output ONLY the file content. No preamble, no explanation, and do not wrap the
 whole file in a code fence.
 """
+
+        if self.outfile(svc) == "AGENTS.md":
+            head += (
+                "\nIMPORTANT: the output file is AGENTS.md, but Claude Code loads "
+                "CLAUDE.md,\nnot AGENTS.md. Include a short, visible note in the file "
+                "telling the user that\nto apply these rules in Claude Code they must "
+                "create a CLAUDE.md at the repo\nroot whose only line is `@AGENTS.md` "
+                "(importing this file).\n"
+            )
 
         parts = [head]
 
@@ -222,22 +252,60 @@ whole file in a code fence.
             "`.theorem/`.\n"
             "The canon is the authoritative set of rules and restrictions for every "
             "AI agent here.\n"
+            "It distills proven human-AI collaboration practices so that even a brief "
+            "or\n"
+            "under-specified request yields expert-quality results — apply it "
+            "automatically,\n"
+            "without waiting to be asked.\n"
             "\n"
             "## Load before acting\n"
-            "- Full context: `.theorem/core/core.compact.md`\n"
-            "- Selective: `.theorem/core/index.json` -> individual "
-            "`.theorem/core/raw/<doc>`\n"
+            "The canon lives in the shared cache; this project records its location in\n"
+            "`.theorem/manifest.json` as `core_path` (an absolute path, regenerated per "
+            "machine\n"
+            "by `tait install`). Resolve `core_path` from the manifest, then load:\n"
+            "- Full context: `<core_path>/core.compact.md`\n"
+            "- Selective: `<core_path>/index.json` -> individual "
+            "`<core_path>/raw/<doc>`\n"
             "- Installed domains: `.theorem/domains/`\n"
             "\n"
             "## Load priority (canon L1)\n"
             "1. This file  2. `theorem-config.md`  3. `glossary/_INDEX.md`  "
             "4. `knowledge/*`  5. `domain/<name>/*`\n"
         )
+        if self.outfile(svc) == "AGENTS.md":
+            out.append(
+                "\n> **Claude Code users:** Claude Code loads `CLAUDE.md`, not "
+                "`AGENTS.md`.\n"
+                "> To apply these rules in Claude Code, create a `CLAUDE.md` at the repo "
+                "root\n"
+                "> whose only line imports this file:\n"
+                "> ```\n"
+                "> @AGENTS.md\n"
+                "> ```\n"
+            )
         out.append(
             f"\n## Language policy\n- Reply to the user in **{lp}**; write _docs_/ "
             f"artifacts in **{ld}**; keep code identifiers and commit messages in "
             "English.\n- theorem-config.md (Section A YAML) is the source of truth "
             "and wins on any conflict.\n"
+        )
+        out.append(
+            "\n"
+            "## Clarify first when the request is underspecified\n"
+            "- If the request is missing the information, constraints, or decisions "
+            "needed to\n"
+            "  do it correctly, **ask targeted clarifying questions BEFORE acting** — "
+            "never\n"
+            "  silently guess or proceed on unstated assumptions.\n"
+            "- Ask ONLY when the answer changes the outcome, risk, cost, public-facing\n"
+            "  behavior, an irreversible action, security/data exposure, or "
+            "architecture/scope;\n"
+            "  otherwise proceed and state the assumption you made in one line.\n"
+            "- Keep questions few and high-signal, batch them in one turn, and propose a\n"
+            "  sensible default for each. Scale the bar to cost (a one-line edit needs "
+            "none;\n"
+            "  an irreversible or outward-facing action needs explicit confirmation).\n"
+            "- Once enough is known, proceed without further nagging.\n"
         )
         out.append(
             "\n"
